@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catatan Keuangan: simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap">
+<style>
+  :root {
+    --page: #141415; --card: #19191b; --raised: #232325; --line: rgba(237,237,237,.08);
+    --text: #ededed; --text2: #a1a1a6; --muted: #8c8c92; --oled: #96d7ff;
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    --ease: 160ms cubic-bezier(.22, 1, .36, 1);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--page); color: var(--text); font: 400 15px/22px var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--oled); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+           height: 64px; padding: 0 32px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 16px; font-weight: 500; }
+  h1 span { color: var(--muted); font-weight: 400; margin-left: 8px; }
+  main { display: grid; grid-template-columns: minmax(464px, 5fr) 6fr; gap: 48px;
+         max-width: 1200px; margin: 0 auto; padding: 40px 32px 64px; align-items: start; }
+  h2 { font-size: 15px; font-weight: 500; }
+  h2 span { color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+  .btn { height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line);
+         background: var(--raised); font-size: 14px; transition: background-color var(--ease); }
+  .btn:hover { background: #2c2c2f; }
+  .btn.primary { background: var(--text); color: #171717; border-color: transparent; font-weight: 500; }
+  .btn.primary:hover { background: #d6d6d6; }
+  .btn.plain { margin-right: -8px; background: none; border-color: transparent; color: var(--text2); padding: 0 8px; }
+  .btn.plain:hover { color: var(--text); background: var(--raised); }
+
+  /* Alat: satu-satunya benda di halaman ini */
+  .stage { position: sticky; top: 32px; }
+  .device { width: 464px; margin: 0 auto; padding-bottom: 16px; }
+  .ring { display: block; position: relative; z-index: 1; margin: 0 auto -32px; pointer-events: none; }
+  .case { position: relative; background: #202022; border: 1px solid #343437; border-radius: 20px; padding: 20px;
+          box-shadow: 0 12px 24px rgba(0,0,0,.32); }
+  .lug { width: 48px; height: 12px; margin: 0 auto 12px; border-radius: 6px; background: #0c0c0d; border: 1px solid #343437; }
+  .glass { position: relative; background: #000; border-radius: 6px; padding: 16px 20px; }
+  canvas { display: block; width: 384px; height: 192px; image-rendering: pixelated; }
+  #sleep { position: absolute; inset: 0; border-radius: 6px; background: #000; opacity: 0; pointer-events: none;
+           transition: opacity 300ms cubic-bezier(.22, 1, .36, 1); }
+  #sleep.on { opacity: 1; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
+  .key { height: 48px; touch-action: manipulation; user-select: none; touch-action: manipulation; user-select: none; border-radius: 10px; border: 1px solid #101011; background: #323235;
+         font: 500 14px/1 var(--mono); transition: background-color var(--ease), transform var(--ease); }
+  .key:hover { background: #3c3c40; }
+  .key:active { transform: scale(.97); background: #28282a; }
+  .hints { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 424px; min-height: 48px; margin: 0 auto;
+           color: var(--muted); font-size: 12px; line-height: 16px; text-align: center; }
+  #say { min-height: 20px; max-width: 424px; margin: 8px auto 0; color: var(--text2); font-size: 14px; line-height: 20px; text-align: center; }
+
+  .send { display: block; margin: 8px auto 0; }
+
+  /* Struk */
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .bill { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+  .bill-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .bill table { width: 100%; border-collapse: collapse; margin-top: 16px; font: 400 13px/20px var(--mono); }
+  .bill td { padding: 4px 0; white-space: nowrap; }
+  .bill td:first-child { color: var(--muted); width: 112px; }
+  .bill td:nth-child(2) { white-space: normal; }
+  .bill td:nth-child(3) { color: var(--muted); padding: 0 16px; }
+  .rule { border-top: 1px dashed rgba(237,237,237,.24); margin: 16px 0; }
+  .sum { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; font: 400 13px/20px var(--mono); color: var(--text2); }
+  .sum .big { color: var(--text); font-size: 20px; line-height: 32px; }
+  .bill .btn.primary { width: 100%; height: 40px; margin-top: 24px; }
+
+  @media (max-width: 960px) {
+    header { padding: 0 16px; }
+    h1 span { display: none; }
+    main { grid-template-columns: minmax(0, 1fr); gap: 40px; padding: 24px 16px 48px; }
+    .stage { position: static; }
+    .device { width: 100%; }
+    .glass { display: flex; justify-content: center; padding: 16px 12px; }
+    canvas { width: min(384px, 100%); height: auto; }
+    .bill { padding: 16px; }
+    .bill td:nth-child(3) { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Catatan Keuangan<span>Simulator, ESP32-C3 dan OLED 128×64</span></h1>
+  <button class="btn" onclick="connectRealBLE()">Sambungkan alat asli</button>
+</header>
+
+<main>
+  <section class="stage" aria-label="Alat">
+    <div class="device">
+      <svg class="ring" width="72" height="72" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+        <circle cx="36" cy="36" r="30" stroke="#8c8c92" stroke-width="4"/>
+        <circle cx="36" cy="36" r="26.5" stroke="#4a4a4e" stroke-width="2"/>
+        <path d="M10 21a30 30 0 0 1 22-15" stroke="#c9c9cd" stroke-width="2"/>
+      </svg>
+      <div class="case">
+        <div class="lug"></div>
+        <div class="glass">
+          <canvas id="oledCanvas" width="128" height="64" role="img" aria-label="Layar OLED Catatan Keuangan"></canvas>
+          <div id="sleep"></div>
+        </div>
+        <div class="keys">
+          <button class="key" onclick="btnLeft()" aria-label="Tombol L">L</button>
+          <button class="key" id="boot" aria-label="Tombol BOOT, bisa ditahan">BOOT</button>
+          <button class="key" onclick="btnRight()" aria-label="Tombol R">R</button>
+        </div>
+      </div>
+    </div>
+    <div class="hints" id="hints"><span></span><span></span><span></span></div>
+    <p id="say" role="status"></p>
+    <button class="btn send" onclick="sendNext()">Kirim notifikasi contoh</button>
+  </section>
+
+    <section class="bill">
+      <div class="bill-top">
+        <h2>Oktober 2026 <span>data contoh</span></h2>
+        <button class="btn plain" onclick="resetMonth()">Reset bulan</button>
+      </div>
+      <table><tbody id="billRows"></tbody></table>
+      <div class="rule"></div>
+      <div class="sum">
+        <span>Budget bulanan</span><span class="num" id="statBudget"></span>
+        <span>Terpakai</span><span class="num" id="statSpent"></span>
+        <span>Langganan, di luar budget</span><span class="num" id="statSub"></span>
+        <span class="big">Sisa</span><span class="num big" id="statRem"></span>
+        <span>Sisa jatah hari ini</span><span class="num" id="statSafe"></span>
+      </div>
+      <button class="btn primary" onclick="downloadCSV()">Unduh CSV</button>
+    </section>
+</main>
+
+<script>
+  // ------------------------------------------------------------ Layar 128x64
+  // Font piksel diambil dari U8g2 dan digambar dengan cara yang sama seperti di alat,
+  // jadi tampilan di sini sama dengan ui_pages.cpp di firmware.
+  const FONTS = {
+    '4x6': 'XwACAgMDAgQEBAYA/wX/Bf8A6QHTArYgBYDNACEG6cisACIGk8skFSMKrMikNFQaKgEkCbPHpaFHSgAlCKvIZNRGASYJrMjFFKuYAicF0csIKAfyx6lmACkIssfEVCkAKgeryKRqNSsIq8jFtGICLAaSxykALQWLygwuBcnIBC8Hq8hWZQQwCKvIVUNVADEHq8glWQ0yB6vINVMaMwiryMyUFwA0CKvIJDViATUIq8iMqBcANgeryE3VAjcIq8jMVEYAOAeryK3WAjkHq8i15AI6BuHIxAA7B6rHZagAPAeryKa6AD0Gm8nsAT4Hq8jkqgQ/CKvI6JRhAkAGq8gtW0EIq8hVQ6kAQgiryKi00gJDCKvIVTJVAEQIq8ioZC0ARQiryIyo4gBGCKvIjKhiBEcIq8jNpJIASAiryCQ1lApJB6vIrFgNSgeryJaqAksIq8gktZIKTAeryMTmAE0Iq8ikMZQKTgiryKqhJABPB6vIVVYFUAiryKi0YgRRB7PHVVYdUgiryKi0kgpTB6vI7bwAVAeryKzYAlUHq8gk1whWCKvIJGukBFcIq8gkNYYKWAiryCTVUgFZCKvIJFVWAFoHq8jMVA5bBurIrEpcB6vIxFwGXQaqyKhqXgWTyzVfBYvHDGAG0svEAGEHo8gtlQRiCKvIRJXUAmMGo8jNLGQIq8impZIAZQajyFVTZgiryKa0YgJnCKvHrSQXAGgIq8hElawAaQiryGUk0wBqCLPHZlguAGsIq8jEtJIKbAeryMjWAG0Io8ikoVQAbgejyKhkBW8Ho8hVqgJwCKvHqLRiBHEIq8ctlWQAcgijyKQVIwBzB6PIjbwAdAiryKUVcwB1B6PIJCsJdgejyCSrAncIo8gkNVQAeAejyKQyFXkIq8ckleQCegejyMyUBnsIs8emJOsAfAbpyAwBfQmzx+SoYooAfgeUyyWVAAAAAAT//wAA',
+    '5x7': 'XwACAgMDAwQEBQcA/wb/BgABCgIWAwcgBQC9ASEGsbEZKSIHW7dJVgAjCi2xq4aqhqoAJAktsVv1TmkBJQg0scmxdwAmCSyxiylWMQUnBZm3GSgHcrFTzQApCHKxialSACoHa7FJ1WorCi2xzSgOmVEELAdbr1MlAC0GDLUZAS4GUrEZAS8HJLOPbQAwCHOxq1wVADEHc7FLsjUyCTSxUzHHcgQzCjSxGTlpJJMCNAo0sY2qGjEnADUKNLEZeiOZFAA2CjSxU3lFmRQANwo0sRk55pgjADgKNLFTMakokwI5CjSxU1GmnRQAOgdqsRlxBDsIM6+zkSoBPAdrsU11AT0IHLMZGY0APgdrsclVCT8Jc7FrpgwTAEAJNLFTUd1IAUEJNLFTUY4pA0IKNLFZcaQoRwJDCTSxU1GXSQFECTSxWdE5EgBFCTSxGXrlPAJGCDSxGXrlGkcJNLFTUaeZBkgINLGJckwzSQdzsVmxNUoINLFvy6QASwo0sYkqSZnKAEwHNLHJ3SNNCTSxieOIZgBOCDSxiWupM08JNLFT0ZkUAFAKNLFZUY6UMwBRCjyvU9FcSaMAUgk0sVlRjtQMUwo0sVMxZVQmBVQHc7FZsQtVCDSxiZ5JAVYJNLGJziQVAFcJNLGJ5jhiAFgKNLGJMkkVZQBZCHOxSVZZAVoJNLEZObZHAFsHc7EZsTlcCSSzySijjAJdB3Oxmc0RXgVTuWtfBgyxGQFgBlK5iQFhCCSxG1GpAmIKNLHJeUU5EgBjBiOxm1lkCDSxr0aUaWUIJLFTaWQFZgk0sa3KmSMAZwksrxsxqYwGaAg0scl5RTNpCHOxy0hWA2oJe6/NsFQVAGsJNLHJVZKpDGwHc7GRXQNtCCSxSWlIGW4HJLFZ0QxvCCSxU1EmBXAJLK9ZUY6UAXEILK8bUaYdcggksVlRZwBzCCSxGxoNBXQJNLHLceaMBHUHJLGJZhp2B2OxSVYFdwcksYlyHHgIJLGJSaoYeQksr4kylSUAeggksRmxHAF7CHOxTUnWAXwFsbE5fQlzsclRxRQBfgcUuUsqAQAAAAT//wAA',
+    '6x10': 'XwADAgMEAwUEBQoA/gf+BwABQgKIA7YgBQBiByEHOUPHoAQiB5tSR2IJIw49Qk8pSQalMiilJAEkDD1CV7bUtiTZIgAlDD1CT6R0q7RICQAmDT1CT5ZESVZJpEgJJwYZU8cAKAi7QldSqhUpCbtCR1aqlAAqCi1GR5ZUBqUtKwotRlcYDVIYASwHmz6PUgItBg1OxyAuCJs+T7IkAC8IPUJnrWMIMAs9QleW1GxJLQIxCj1CVyYlYdMgMgw9Qs+ShZGUhYMAMww9QscgZpmqJQsANAw9Ql8mJaVk0MIENQs9QscxMYVasgA2DD1Cl5SFiUlLFgA3Cz1CxyBmYVbMADgMPULPkmnJkmnJAjkMPULPkkmKEmaRBDoKuz5PsqTJkgA7Cbs+T7KkSgk8CLxCX9TYAD0IHUrHoA4CPgi8QkfY1AY/Cj1Cz5I15lAEQAw9Qs+SSUtiSRcAQQw9QleW1LRhyLQAQg09QscQVaJkqkSDAkMKPULPkoltyQJEDz1CxxBVoiRKoiQaFABFCz1CxzEckjAcBEYKPULHMRySsAhHCz1Cz5KJpS1ZAEgKPUJHZhuGzBZJCLtCxxJ1GUoKPULXFrZEkQRLDT1CRyYlJS2JKlkATAg9QkfY4yBNCz1CR6YtS6LZAk4MPUJHpk1KIm1aAE8KPULPknlLFgBQDD1Cx5Bk2qCERQBRCkU+z5J5qawBUg09QseQZNqglCpZAFMLPULPkqmrliwAVAk9QscghT0BVQk9QkfmW7IAVg09QkdmS0pJlGQRAFcKPUJH5pIoyS1YCz1CR6YltUpNC1kKPUJHpiW1sAlaCj1CxyBmHQcBWwi7QscQdRpcCD1CR5h2DF0Iu0LH1GkIXggdUleW1AJfBg0+xyBgBhJbRxRhCi1Cz5oMWjIEYgs9QkdYMWmTogBjCi1Cz5KJWbIAZAo9QmfFtEmKEmUKLULPkg1DugBmCz1Cl1TJhiisAWcMPTrPoGnJEGrJAmgKPUJHWDFptgBpCLtCTyi1DGoLzDpfrNUkKVEAaws9QkdYk5KpkgVsCLtCh9TLAG0LLUKH0qIkSqIFbgktQkdi0mwBbwktQs+S2ZIFcAw9Okdi0iZFCUMAcQo9Oo9pkxQlLHIJLUJHYhKLAHMJLULPkh4UAHQMPUJPmA1RWIoUAHUJLUJH5qQoAXYLLUJHpiWlJIsAdwotQkdmSZQuAHgKLUJHltQqtQB5DD06R2ZSlFBLFgB6CS1Cx6C1DQJ7CrxClxImYhQKfAY5Q8chfQu8QocYhUqYSAB+CR1ST6QkUgIAAAAE//8AAA==',
+    'big16': 'EgADAwQFAwUFCRMA/xD8EAAAAAAAAQIgBQAINSoReLr1hBFJ5BAiHSIRSVAGKwtmPLWEokNJKAIsBzL8LCgBLQcmXDUOBS4GIgwtCC8TCAu1pVOxdCqWilXF0qlYOgUwDwgLtWiWUZH/WJrYSAAxCwQPtUQHikj/AzITCAu1aJZRkW0qHU6lU9Xp4SAzEQgLNR6kU9VV8lhzaWIjATQSCAv1pGKtYi0inQ4HoVgJADUTCAs1HsjKpsuoKFYmliY2EgA2EwgLtWiWUZEsNl1GRY6liY0ENxMICzUeiLSpWHUqlq6KpVMhADgUCAu1aJZRkbE0MVlGRcbSxEYCORMIC7VollGRY2lyMouJpYmNBDoIkiwt6DACAAAABP//AAA=',
+    'big18': 'EgADAwQFAwUFCxYA/xL7EgAAAAAAARogBQAIOSoQiNz7xKKDxGQ5xEQxGQArC3dM96RKh5tUBCwHMvwuKAEtBidsNx4uBiIMLwgvEigNuVWn0lXpqnQqXZWuigEwEikL+WgXypHKfy1KRpMjCQAxCiUP+ZQONv0/MhUpC/loF8qRWiROx9Pl6fJ0fDgQMxQ5+zgeyKtj8ZRaputFdiBdgwA0FikL+cZy8VguXpaLRCM10eFAlWsCNRUpCzke7NpPh8isKlenFk2TIwkANhYpC/loF8qRrn46RGZGKmvRNDmSADcUKgs5PkQlwolwPpevy7fLt0sBOBkpC/loF5KRSi1KRpPTZWakUouS0eRIAjkYKQv5aBeSkcpaNE0OobucWpSMJkcSADoIoiwv6FACAAAABP//AAA=',
+    'big20': 'EgAEAwQFBAUFDRoA/hX7FQAAAAAAAWEgBQAQeioVmPb7kQkRmZA4GCE5mJAYEYmRASsOiJZ6mVpz8GBkagYALAlT1uGIKEkBLQg49nr4YAAuCDMW4oioAC8WWhX6G5tbNrdsbtncnNw6uWVz6wAwFVsT+qm6OZAYmpjy/6ORA5mrGgAxDVYZ+llCcWAxs/8fMhpbFfqpujmQGJqYclU1R7eObh3dwrmDDwozGlsVevhB3cK5ObrBMsPJwV0ITVSQHATZADQZWxN6EtxQcLvBFUMiMyMzIzMHH1QNbgM1HFsTeviDwA0PYg5EDiaGJqYGN7QyGjmQuaoBNh9bE/qpujmQGJqYMlx4EHMgcjAxNDHlRyMHMlc1ADcWWxN6+IOgiaHBucHtBrcb3G5wFQA4HlsV+qm6OZAYmpjy6mbkQOaBxNDElI9GDmSuagA5HlsT+qm6OZAYmpjyI4qDkQOZg8CFVkYjBzJXNQA6DMN2YpCYiIeKqAAAAAAE//8AAA=='
+  };
+  for (const k in FONTS) FONTS[k] = Uint8Array.from(atob(FONTS[k]), c => c.charCodeAt(0));
+
+  const fb = new Uint8Array(128 * 64);
+  const g = {
+    color: 1, font: null,
+    clear() { fb.fill(0); this.color = 1; },
+    pixel(x, y, c = this.color) { if (x >= 0 && x < 128 && y >= 0 && y < 64) fb[y * 128 + x] = c; },
+    box(x, y, w, h) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.pixel(x + i, y + j); },
+    hline(x, y, w) { this.box(x, y, w, 1); },
+    vline(x, y, h) { this.box(x, y, 1, h); },
+    frame(x, y, w, h) { this.hline(x, y, w); this.hline(x, y + h - 1, w); this.vline(x, y, h); this.vline(x + w - 1, y, h); },
+    line(x1, y1, x2, y2) {
+      let dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+      const swap = dy > dx;
+      if (swap) [dx, dy, x1, y1, x2, y2] = [dy, dx, y1, x1, y2, x2];
+      if (x1 > x2) [x1, x2, y1, y2] = [x2, x1, y2, y1];
+      let err = dx >> 1, y = y1;
+      for (let x = x1; x <= x2; x++) {
+        if (swap) this.pixel(y, x); else this.pixel(x, y);
+        err -= dy;
+        if (err < 0) { y += y2 > y1 ? 1 : -1; err += dx; }
+      }
+    },
+    // Sudut membulat: jalankan f(x, y) untuk tiap titik seperdelapan lingkaran
+    arc(r, f) {
+      let e = 1 - r, ex = 1, ey = -2 * r, x = 0, y = r;
+      f(x, y);
+      while (x < y) {
+        if (e >= 0) { y--; ey += 2; e += ey; }
+        x++; ex += 2; e += ex;
+        f(x, y);
+      }
+    },
+    rframe(x, y, w, h, r) {
+      const l = x + r, t = y + r, rr = x + w - r - 1, b = y + h - r - 1;
+      this.arc(r, (i, j) => {
+        for (const [p, q] of [[i, j], [j, i]]) {
+          this.pixel(l - p, t - q); this.pixel(rr + p, t - q); this.pixel(l - p, b + q); this.pixel(rr + p, b + q);
+        }
+      });
+      this.hline(l, y, w - 2 * r); this.hline(l, y + h - 1, w - 2 * r);
+      this.vline(x, t, h - 2 * r); this.vline(x + w - 1, t, h - 2 * r);
+    },
+    rbox(x, y, w, h, r) {
+      const l = x + r, t = y + r, rr = x + w - r - 1, b = y + h - r - 1;
+      this.arc(r, (i, j) => {
+        for (const [p, q] of [[i, j], [j, i]]) {
+          this.vline(l - p, t - q, q + 1); this.vline(rr + p, t - q, q + 1);
+          this.vline(l - p, b, q + 1); this.vline(rr + p, b, q + 1);
+        }
+      });
+      this.box(l, y, w - 2 * r, h); this.box(x, t, w, h - 2 * r);
+    },
+    // Segitiga panah: ujung di (x, y), alas tegak di sisi bx setinggi 2*half
+    arrow(x, y, bx, half) {
+      const pts = [[x, y], [bx, y - half], [bx, y + half]];
+      const edge = (a, b) => {
+        const dx = b[0] - a[0], h = b[1] - a[1], xs = [];
+        let cx = a[0], e = dx >= 0 ? 0 : 1 - h;
+        for (let i = 0; i <= h; i++) {
+          xs.push(cx);
+          cx += Math.trunc(dx / h); e += Math.abs(dx) % h;
+          if (e > 0) { cx += dx >= 0 ? 1 : -1; e -= h; }
+        }
+        return xs;
+      };
+      const up = edge(pts[1], pts[0]), down = edge(pts[0], pts[2]);
+      for (let i = 1; i < 2 * half; i++) {
+        const cx = i < half ? up[i] : down[i - half];
+        this.hline(Math.min(cx, bx), y - half + i, Math.abs(bx - cx));
+      }
+    },
+    glyph(ch) {
+      const f = this.font, code = ch.charCodeAt(0);
+      let p = 23;
+      if (code >= 97) p += f[19] << 8 | f[20]; else if (code >= 65) p += f[17] << 8 | f[18];
+      while (f[p + 1] && f[p] !== code) p += f[p + 1];
+      if (!f[p + 1]) return null;
+      let at = p + 2, bit = 0;
+      const u = n => {
+        let v = f[at] >> bit;
+        bit += n;
+        if (bit >= 8) { v |= f[++at] << (8 - (bit - n)); bit -= 8; }
+        return v & ((1 << n) - 1);
+      };
+      const s = n => u(n) - (1 << (n - 1));
+      return { w: u(f[4]), h: u(f[5]), x: s(f[6]), y: s(f[7]), d: s(f[8]), u };
+    },
+    width(str) {
+      let w = 0, d = 0, first = null, last = null;
+      for (const ch of str) {
+        const q = this.glyph(ch);
+        d = q ? q.d : 0;
+        if (q) { last = q; if (first === null) first = q.x; }
+        w += d;
+      }
+      if (last && last.w) w += last.w + last.x - d + Math.max(0, first);
+      return w;
+    },
+    text(x, y, str) {
+      const f = this.font;
+      for (const ch of str) {
+        const q = this.glyph(ch);
+        if (!q) continue;
+        if (q.w) {
+          const ox = x + q.x, oy = y - q.h - q.y;
+          let i = 0;
+          const run = (n, on) => { while (n--) { this.pixel(ox + i % q.w, oy + Math.trunc(i / q.w), on ? this.color : 1 - this.color); i++; } };
+          while (i < q.w * q.h) {
+            const a = q.u(f[2]), b = q.u(f[3]);
+            do { run(a, false); run(b, true); } while (q.u(1));
+          }
+        }
+        x += q.d;
+      }
+    },
+    right(x, y, str) { this.text(x - this.width(str), y, str); },
+    use(name) { this.font = FONTS[name]; }
+  };
+
+  // ------------------------------------------------------------ Data
+  const CATS = ['Makan', 'Belanja', 'Bensin', 'Top Up', 'Tunai', 'Kesehatan', 'Langganan', 'Lainnya'];
+  const SUB = 6;
+  const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const YEAR = 2026, MONTH = 10, DIM = 31, MAX_TX = 40;
+
+  // Jam simulasi mulai Minggu 18 Oktober 2026 pukul 15.30 WIB, lalu berjalan biasa
+  const WIB = 7 * 3600;
+  const epoch = (d, hm) => Date.UTC(YEAR, MONTH - 1, d, ...hm.split(':')) / 1000 - WIB;
+  const T0 = Date.now(), START = epoch(18, '15:30');
+  const now = () => START + Math.trunc((Date.now() - T0) / 1000);
+  const local = ts => new Date((ts + WIB) * 1000);
+  const two = n => String(n).padStart(2, '0');
+  const clock = ts => two(local(ts).getUTCHours()) + ':' + two(local(ts).getUTCMinutes());
+  const dayOf = ts => local(ts).getUTCDate();
+
+  // Semua transaksi di halaman ini data contoh, bukan transaksi sungguhan
+  const SAMPLE = `
+    1 08:05 Tunai|Uang tunai|Tunai|20000
+    2 12:20 GrabFood|Nasi Padang|Makan|34000
+    2 19:10 BRImo|Minimarket|Belanja|47500
+    3 17:45 BRImo|SPBU|Bensin|35000
+    4 13:15 BRImo|Bakso Pojok|Makan|22000
+    5 09:30 BRImo|Netflix|Langganan|54000
+    5 18:50 GrabFood|Mie Goreng|Makan|28500
+    6 12:05 BRImo|Warung Sudut|Makan|18000
+    7 20:15 BRImo|Toko Listrik|Belanja|126000
+    8 12:30 BRImo|Warung Sudut|Makan|17000
+    9 16:40 BRImo|SPBU|Bensin|35000
+    9 19:25 GrabFood|Ayam Geprek|Makan|32500
+    10 11:00 BRImo|Admin Top Up OVO|Lainnya|1200
+    10 14:10 OVO|Boba Sore|Makan|24000
+    12 12:15 BRImo|Warung Sudut|Makan|19000
+    13 10:35 BRImo|Apotek|Kesehatan|43500
+    14 19:05 BRImo|Minimarket|Belanja|58000
+    15 12:25 BRImo|Nasi Uduk|Makan|15000
+    16 17:20 BRImo|SPBU|Bensin|40000
+    17 20:40 GrabFood|Sate Ayam|Makan|41000
+    18 08:10 Tunai|Uang tunai|Tunai|10000
+    18 12:45 BRImo|Kopi Susu|Makan|18000`;
+
+  const State = {
+    budgetTotal: 2000000, tx: [],
+    page: 0, scroll: 0, back: 0,
+    notif: null, queue: [], cash: null
+  };
+
+  // Perhitungan sama dengan storage.cpp
+  const sum = f => State.tx.reduce((a, t) => a + (f(t) ? t.amount : 0), 0);
+  const notSub = t => t.cat !== SUB;
+  const today = () => dayOf(now());
+  const spent = () => sum(notSub);
+  const spentOn = d => sum(t => notSub(t) && dayOf(t.ts) === d);
+  const remaining = () => State.budgetTotal - spent();
+  const target = () => Math.trunc(State.budgetTotal / DIM);
+  const allowance = () => {
+    const rest = remaining() + spentOn(today());
+    return rest > 0 ? Math.trunc(rest / Math.max(1, DIM - today() + 1)) : 0;
+  };
+  const safeToday = () => allowance() - spentOn(today());
+  const projection = () => Math.trunc(spent() * DIM / today());
+  const streak = () => { let n = 0; for (let d = today() - 1; d >= 1 && spentOn(d) <= target(); d--) n++; return n; };
+  const history = () => State.tx.slice(-MAX_TX);
+  const maxScroll = () => Math.max(0, history().length - 4);
+
+  const num = v => (v < 0 ? '-' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+$)/g, '.');
+  const rp = v => 'Rp' + num(v);
+  function short(v) {
+    const a = Math.abs(v), s = v < 0 ? '-' : '';
+    if (a >= 1e6) {
+      const frac = Math.trunc(a % 1e6 / 1e4);
+      return s + Math.trunc(a / 1e6) + (frac === 0 ? '' : ',' + (frac % 10 === 0 ? frac / 10 : two(frac))) + 'jt';
+    }
+    return a >= 1000 ? s + Math.trunc((a + 500) / 1000) + 'rb' : s + a;
+  }
+
+  // ------------------------------------------------------------ Halaman (ui_pages.cpp)
+  const TITLES = ['HARI INI', 'BULAN INI', 'KATEGORI', 'RIWAYAT'];
+  const PAGE_MONTH = 1, PAGE_HISTORY = 3;
+
+  function header() {
+    const title = TITLES[State.page];
+    g.use('5x7');
+    const w = g.width(title);
+    g.box(0, 0, w + 4, 9);
+    g.color = 0; g.text(2, 7, title); g.color = 1;
+    TITLES.forEach((_, i) => { if (i === State.page) g.box(w + 7 + i * 4, 3, 3, 3); else g.pixel(w + 8 + i * 4, 4); });
+    g.use('4x6');
+    g.right(128, 6, clock(now()));
+    g.vline(103, 0, 7); // ikon Bluetooth
+    g.line(103, 0, 105, 2); g.line(105, 2, 101, 5); g.line(101, 1, 105, 4); g.line(105, 4, 103, 6);
+    g.hline(0, 10, 128);
+  }
+
+  function pageToday() {
+    const t = local(now()), safe = safeToday(), allow = allowance(), used = spentOn(today());
+    g.use('4x6');
+    g.text(0, 18, 'SISA JATAH HARI INI');
+    g.right(128, 18, `${HARI[t.getUTCDay()]}, ${t.getUTCDate()} ${BULAN[t.getUTCMonth()]}`);
+    if (safe >= 0) {
+      g.use('6x10'); g.text(0, 40, 'Rp');
+      g.use('big20'); g.text(15, 41, num(safe));
+    } else {
+      g.rbox(0, 21, 128, 22, 2);
+      g.color = 0;
+      g.use('5x7'); g.text(3, 30, 'LEWAT'); g.text(3, 39, 'JATAH');
+      g.use('big18'); g.right(125, 40, num(-safe));
+      g.color = 1;
+    }
+    g.frame(0, 45, 128, 5);
+    g.box(1, 46, Math.min(126, allow > 0 ? Math.trunc(used * 126 / allow) : used > 0 ? 126 : 0), 3);
+    g.use('4x6');
+    g.text(0, 57, `Terpakai ${num(used)} dari ${num(allow)}`);
+    g.text(0, 64, `Sisa bulan ${short(remaining())}`);
+    if (streak() > 0) g.right(128, 64, `Hemat ${streak()}hr`);
+  }
+
+  const heat = (v, t) => v <= 0 ? 0 : v * 2 <= t ? 1 : v <= t ? 2 : v * 2 <= t * 3 ? 3 : 4;
+  function cell(x, y, n, level) {
+    if (level === 4) { g.box(x, y, n, n); return; }
+    g.frame(x, y, n, n);
+    if (level === 1) g.box(x + (n >> 1) - 1, y + (n >> 1) - 1, 2, 2);
+    if (level < 2) return;
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++)
+      if ((i + j) % 2 === 0 || (level === 3 && j % 2 === 0)) g.pixel(x + i, y + j);
+  }
+
+  function pageMonth() {
+    const weekday = d => new Date(Date.UTC(YEAR, MONTH - 1, d)).getUTCDay();
+    const offset = (weekday(1) + 6) % 7, sel = Math.max(1, today() - State.back), t = target();
+    g.use('4x6');
+    ['S', 'R', 'J', 'M'].forEach((c, i) => g.text(0, 18 + i * 14, c));
+    for (let d = 1; d <= DIM; d++) {
+      const i = offset + d - 1, x = 6 + Math.trunc(i / 7) * 7, y = 12 + i % 7 * 7;
+      if (d > today()) g.pixel(x + 3, y + 3); else cell(x, y, 6, heat(spentOn(d), t));
+      if (d === sel) g.frame(x - 1, y - 1, 8, 8);
+    }
+    const px = 52, v = spentOn(sel), over = projection() > State.budgetTotal;
+    g.vline(px - 3, 12, 52);
+    g.use('5x7'); g.text(px, 19, `${HARI[weekday(sel)]} ${sel} ${BULAN[MONTH - 1]}`);
+    g.use('6x10'); g.text(px, 30, rp(v));
+    g.use('4x6'); g.text(px, 37, `${Math.trunc(v * 100 / t)}% dr target`);
+    g.hline(px, 40, 128 - px);
+    g.text(px, 47, `Bulan ${short(spent())}/${short(State.budgetTotal)}`);
+    g.text(px, 54, `Akhir ~${short(projection())}`);
+    const st = over ? 'BOROS' : 'AMAN', w = g.width(st) + 3;
+    g.box(128 - w, 47, w, 8);
+    g.color = 0; g.text(130 - w, 54, st); g.color = 1;
+    g.text(px, 63, 'irit');
+    for (let l = 0; l <= 4; l++) cell(px + 18 + l * 6, 58, 5, l);
+    g.text(px + 50, 63, 'boros');
+  }
+
+  function empty() { g.use('5x7'); g.text(10, 38, 'Belum ada transaksi'); }
+
+  function pageCategory() {
+    const list = CATS.map((name, i) => ({ name, v: sum(t => t.cat === i) })).filter(c => c.v > 0).sort((a, b) => b.v - a.v);
+    if (!list.length) return empty();
+    const total = list.reduce((a, c) => a + c.v, 0);
+    list.slice(0, 5).forEach((c, r) => {
+      const y = 12 + r * 10, w = Math.max(1, Math.trunc(c.v * 40 / list[0].v)), pct = Math.trunc(c.v * 100 / total) + '%';
+      g.use('5x7'); g.text(0, y + 7, c.name);
+      g.box(48, y + 2, w, 5);
+      g.use('4x6'); if (w + 3 + g.width(pct) <= 50) g.text(50 + w, y + 7, pct);
+      g.use('5x7'); g.right(128, y + 7, short(c.v));
+    });
+  }
+
+  const fit = (s, w) => { while (s.length > 1 && g.width(s) > w) s = s.slice(0, -1); return s; };
+
+  function pageHistory() {
+    const h = history();
+    if (!h.length) return empty();
+    for (let r = 0; r < 4; r++) {
+      const t = h[h.length - 1 - State.scroll - r];
+      if (!t) break;
+      const y = 11 + r * 13, amt = num(t.amount), d = local(t.ts);
+      g.use('5x7');
+      g.right(124, y + 7, amt);
+      g.text(0, y + 7, fit(t.merchant, 120 - g.width(amt)));
+      g.use('4x6');
+      g.text(0, y + 13, `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)} ${clock(t.ts)}  ${t.app}  ${CATS[t.cat]}`);
+    }
+    const th = Math.max(4, h.length <= 4 ? 52 : Math.trunc(208 / h.length));
+    g.vline(127, 11, 52);
+    g.box(126, 11 + (maxScroll() ? Math.trunc((52 - th) * State.scroll / maxScroll()) : 0), 2, th);
+  }
+
+  const PAGES = [pageToday, pageMonth, pageCategory, pageHistory];
+
+  function drawPopup(n, timeLeft) {
+    g.rframe(0, 0, 128, 64, 3);
+    g.box(0, 0, 128, 11);
+    g.color = 0;
+    g.use('5x7'); g.text(4, 8, n.app); g.right(124, 8, n.ask ? 'PILIH KATEGORI' : CATS[n.cat]);
+    g.color = 1;
+    g.use('6x10'); g.text(4, 30, '-Rp');
+    g.use('big16'); g.text(24, 31, num(n.amount));
+    g.use('5x7'); g.text(4, 42, fit(n.merchant, 120));
+    if (n.ask) {
+      g.use('6x10');
+      const w = g.width(CATS[n.cat]), x = Math.trunc((128 - w) / 2);
+      g.rbox(x - 4, 45, w + 8, 11, 2);
+      g.color = 0; g.text(x, 54, CATS[n.cat]); g.color = 1;
+      g.arrow(x - 12, 50, x - 8, 3); g.arrow(x + w + 12, 50, x + w + 8, 3);
+      g.box(4, 59, Math.trunc(120 * timeLeft), 2);
+      return;
+    }
+    const safe = safeToday();
+    if (safe >= 0) { g.text(4, 57, `Sisa jatah hari ini ${short(safe)}`); return; }
+    const s = `! LEWAT JATAH ${short(-safe)}`;
+    g.box(2, 48, 124, 13);
+    g.color = 0; g.text(Math.trunc((128 - g.width(s)) / 2), 57, s); g.color = 1;
+  }
+
+  function drawCash(amount) {
+    g.box(0, 0, 128, 11);
+    g.color = 0; g.use('5x7'); g.text(4, 8, 'CATAT UANG TUNAI'); g.color = 1;
+    g.use('big20'); const w = g.width(num(amount));
+    g.use('6x10'); const rw = g.width('Rp') + 3, x = Math.trunc((128 - w - rw) / 2);
+    g.text(x, 36, 'Rp');
+    g.use('big20'); g.text(x + rw, 37, num(amount));
+    g.arrow(4, 28, 10, 6); g.arrow(123, 28, 117, 6);
+    g.use('4x6');
+    g.text(0, 50, 'L -'); g.right(128, 50, '+ R');
+    g.hline(0, 54, 128);
+    g.text(0, 62, 'BOOT: lanjut'); g.right(128, 62, 'tahan BOOT: batal');
+  }
+
+  function draw() {
+    g.clear();
+    if (State.notif) drawPopup(State.notif, Math.max(0, 1 - (Date.now() - State.notif.since) / CONFIRM_MS));
+    else if (State.cash) drawCash(State.cash.amount);
+    else { header(); PAGES[State.page](); }
+  }
+
+  const ctx = document.getElementById('oledCanvas').getContext('2d');
+  const image = ctx.createImageData(128, 64), rgba = new Uint32Array(image.data.buffer);
+  function render() {
+    draw();
+    for (let i = 0; i < fb.length; i++) rgba[i] = fb[i] ? 0xffffd796 : 0xff000000; // #96d7ff
+    ctx.putImageData(image, 0, 0);
+  }
+
+  // ------------------------------------------------------------ Tombol (esp32-c3-catatan-keuangan-auto.ino, display_oled.cpp)
+  const el = id => document.getElementById(id);
+  const say = t => { el('say').textContent = t; };
+  const SHOW_MS = 4500, CONFIRM_MS = 12000, SLEEP_MS = 20000, LONG_MS = 700;
+
+  let lastActivity = Date.now(), isSleeping = false;
+  function wake() {
+    lastActivity = Date.now();
+    if (!isSleeping) return false;
+    isSleeping = false;
+    el('sleep').classList.remove('on');
+    say('');
+    return true;
+  }
+
+  function press(l, r, boot, hold) {
+    if (wake()) return; // sentuhan pertama hanya menyalakan layar
+    tickSound();
+    const dir = r - l, n = State.notif, c = State.cash;
+    if (c) {
+      if (dir) {
+        const ref = dir > 0 ? c.amount : c.amount - 1;
+        const step = ref < 20000 ? 1000 : ref < 100000 ? 5000 : ref < 500000 ? 10000 : 50000;
+        c.amount = Math.min(5000000, Math.max(1000, c.amount + dir * step));
+        c.since = Date.now();
+      } else {
+        State.cash = null;
+        if (boot) notify({ app: 'Tunai', amount: c.amount, merchant: 'Uang tunai', cat: 4, ask: true });
+      }
+    } else if (n) {
+      if (hold) return;
+      if (!n.ask) closePopup();
+      else if (dir) { n.cat = (n.cat + dir + CATS.length) % CATS.length; n.since = Date.now(); }
+      else saveNotif();
+    } else if (hold) {
+      State.cash = { amount: 10000, since: Date.now() };
+    } else if (boot && State.page === PAGE_HISTORY) {
+      State.scroll = State.scroll >= maxScroll() ? 0 : State.scroll + 1;
+    } else if (boot && State.page === PAGE_MONTH) {
+      State.back = today() - State.back <= 1 ? 0 : State.back + 1;
+    } else {
+      State.page = (State.page + (dir || 1) + PAGES.length) % PAGES.length;
+      State.scroll = State.back = 0;
+    }
+  }
+  const btnLeft = () => press(1, 0, 0, 0);
+  const btnRight = () => press(0, 1, 0, 0);
+  const btnBoot = () => press(0, 0, 1, 0);
+  const btnBootHold = () => press(0, 0, 0, 1);
+
+  function notify(n) {
+    n.since = Date.now();
+    if (State.notif && State.notif.ask) { // jangan menimpa popup yang masih menunggu kategori
+      if (n.ask) State.queue.push(n);
+      return;
+    }
+    State.notif = n;
+  }
+  function closePopup() {
+    State.notif = State.queue.shift() || null;
+    if (State.notif) State.notif.since = Date.now();
+  }
+  function saveNotif() {
+    const n = State.notif;
+    record(n);
+    n.ask = false;
+    n.since = Date.now();
+  }
+  function record({ app, merchant, amount, cat }) {
+    State.tx.push({ ts: now(), app, merchant, amount, cat });
+    updateUI();
+  }
+
+  function update() {
+    const t = Date.now(), n = State.notif;
+    if (State.cash && t - State.cash.since > SLEEP_MS) State.cash = null;
+    if (n && !n.ask && t - n.since > SHOW_MS) closePopup();
+    else if (n && n.ask && t - n.since > CONFIRM_MS) saveNotif();
+    if (State.notif || State.cash) lastActivity = t;
+    if (!isSleeping && t - lastActivity > SLEEP_MS) {
+      isSleeping = true;
+      el('sleep').classList.add('on');
+      say('Layar tidur untuk menghemat baterai, tekan tombol apa saja');
+    }
+    showHints();
+  }
+
+  // Arti tombol berubah mengikuti layar
+  let hintNow = '';
+  function showHints() {
+    const h = State.cash ? ['Kurangi', 'Lanjut, tahan untuk batal', 'Tambah']
+      : State.notif && State.notif.ask ? ['Kategori sebelumnya', 'Simpan', 'Kategori berikutnya']
+      : State.notif ? ['Tutup', 'Tutup', 'Tutup']
+      : ['Layar sebelumnya', (State.page === PAGE_MONTH ? 'Hari sebelumnya' : State.page === PAGE_HISTORY ? 'Gulir' : 'Layar berikutnya') + ', tahan untuk catat tunai', 'Layar berikutnya'];
+    if (h.join() === hintNow) return;
+    hintNow = h.join();
+    h.forEach((t, i) => { el('hints').children[i].textContent = t; });
+  }
+
+  // ------------------------------------------------------------ Notifikasi dari HP (ble_service.cpp)
+  const WORDS = [
+    ['Lainnya', 'internet cafe|warnet'],
+    ['Top Up', 'google|google play|codashop|unipin|garena|moonton'],
+    ['Langganan', 'netflix|spotify|youtube|apple|chatgpt|openai|anthropic|claude|icloud|disney'],
+    ['Makan', 'kopi|coffee|cafe|kafe|resto|restoran|warteg|warung|mie|bakso|ayam|bebek|food|kitchen|dapur|roti|juice|tea|teh|boba|snack|sate|pecel|nasi|padang|mcd|kfc|grab|gofood|shopeefood|sushi|ramen'],
+    ['Bensin', 'spbu|pertamina|shell|bp|parkir|tol'],
+    ['Belanja', 'indomaret|alfamart|superindo|hypermart|kelontong|toko|mart|minimarket|[a-z0-9]+mart$'],
+    ['Kesehatan', 'apotek|kimia farma|guardian|watsons|klinik|obat']
+  ].map(([cat, words]) => [CATS.indexOf(cat), new RegExp(`(^|[^a-z0-9])(${words})($|[^a-z0-9])`)]);
+
+  let last = { amount: 0, time: -1e9 };
+  function mockTx(app, amount, merchant) {
+    wake();
+    if (amount === last.amount && Date.now() - last.time < 120000) {
+      say(`${app} ${rp(amount)} diabaikan, nominalnya sama dengan notifikasi sebelumnya`);
+      return;
+    }
+    last = { amount, time: Date.now() };
+    say('');
+    chimeSound();
+    if (/top up ovo/i.test(merchant)) { // pindah uang sendiri: hanya biayanya yang dicatat
+      amount = 1200; merchant = 'Admin Top Up OVO';
+    }
+    const hit = /^Admin/.test(merchant) ? [7] : WORDS.find(([, re]) => re.test(merchant.toLowerCase()));
+    const n = { app, amount, merchant, cat: hit ? hit[0] : 0, ask: !hit };
+    if (hit) record(n);
+    notify(n);
+  }
+
+  // Dikirim bergiliran
+  const MOCKS = [
+    ['BRImo', 24000, 'Kopi Pagi'],
+    ['BRImo', 75000, 'Sumber Rejeki'],   // tidak dikenal, alat bertanya
+    ['GrabFood', 32500, 'Ayam Geprek'],
+    ['OVO', 32500, 'Pembayaran ke Grab'], // kembaran GrabFood, diabaikan
+    ['BRImo', 65000, 'Spotify'],
+    ['BRImo', 100000, 'Top Up OVO']
+  ];
+  let nextMock = 0;
+  const sendNext = () => mockTx(...MOCKS[nextMock++ % MOCKS.length]);
+
+  // ------------------------------------------------------------ Struk
+  function updateUI() {
+    el('statBudget').textContent = rp(State.budgetTotal);
+    el('statSpent').textContent = rp(spent());
+    el('statSub').textContent = rp(sum(t => t.cat === SUB));
+    el('statRem').textContent = rp(remaining());
+    el('statSafe').textContent = rp(safeToday());
+    const row = (...cells) => {
+      const tr = el('billRows').insertRow();
+      cells.forEach((text, i) => { const td = tr.insertCell(); td.textContent = text; if (i === 3) td.className = 'num'; });
+      return tr;
+    };
+    el('billRows').replaceChildren();
+    const older = State.tx.slice(0, -8);
+    if (!State.tx.length) row('Belum ada transaksi').cells[0].colSpan = 4;
+    if (older.length) row('Sebelumnya', `${older.length} transaksi`, '', num(older.reduce((a, t) => a + t.amount, 0)));
+    for (const t of State.tx.slice(-8)) row(`${dayOf(t.ts)} Okt ${clock(t.ts)}`, t.merchant, CATS[t.cat], num(t.amount));
+  }
+
+  function resetMonth() {
+    wake();
+    Object.assign(State, { tx: [], scroll: 0, back: 0, notif: null, queue: [], cash: null });
+    last = { amount: 0, time: -1e9 };
+    say('');
+    updateUI();
+  }
+
+  function downloadCSV() {
+    const q = s => '"' + s.replace(/"/g, '""') + '"';
+    let csv = 'No,Waktu,Aplikasi,Merchant,Kategori,Nominal (Rp)\r\n';
+    State.tx.forEach((t, i) => {
+      csv += [i + 1, `${YEAR}-${MONTH}-${two(dayOf(t.ts))} ${clock(t.ts)}`, t.app, q(t.merchant), CATS[t.cat], t.amount].join(',') + '\r\n';
+    });
+    csv += `\r\nTotal terpakai,${spent()}\r\nLangganan,${sum(t => t.cat === SUB)}\r\nSisa budget,${remaining()}\r\n`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'dompet-ganci-contoh.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // ------------------------------------------------------------ Suara dan Bluetooth
+  let audioCtx = null;
+  function beep(freqs, vol, len) {
+    try {
+      if (!audioCtx) audioCtx = new AudioContext();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      freqs.forEach((f, i) => {
+        const t = audioCtx.currentTime + i * 0.08, o = audioCtx.createOscillator(), v = audioCtx.createGain();
+        o.frequency.setValueAtTime(f, t);
+        v.gain.setValueAtTime(vol, t);
+        v.gain.exponentialRampToValueAtTime(0.001, t + len);
+        o.connect(v); v.connect(audioCtx.destination);
+        o.start(t); o.stop(t + len);
+      });
+    } catch (e) {}
+  }
+  const tickSound = () => beep([2200], 0.08, 0.015);
+  const chimeSound = () => beep([1046, 1318, 1568], 0.12, 0.12);
+
+  async function connectRealBLE() {
+    if (!navigator.bluetooth) { say('Browser ini tidak mendukung Web Bluetooth, coba Google Chrome'); return; }
+    try {
+      const d = await navigator.bluetooth.requestDevice({
+        filters: [{ name: 'Dompet-Ganci-ESP2' }],
+        optionalServices: ['6e400001-b5a3-f393-e0a9-e50e24dcca9e']
+      });
+      say(`${d.name} ditemukan`);
+    } catch (e) { say('Alat tidak tersambung: ' + e.message); }
+  }
+
+  // ------------------------------------------------------------ Masukan
+  let holdTimer = 0;
+  const bootDown = () => { clearTimeout(holdTimer); holdTimer = setTimeout(() => { holdTimer = 0; btnBootHold(); }, LONG_MS); };
+  const bootUp = () => { if (!holdTimer) return; clearTimeout(holdTimer); holdTimer = 0; btnBoot(); };
+  const bootKey = el('boot');
+  bootKey.addEventListener('pointerdown', bootDown);
+  bootKey.addEventListener('pointerup', bootUp);
+  for (const t of ['pointerleave', 'pointercancel']) bootKey.addEventListener(t, () => { clearTimeout(holdTimer); holdTimer = 0; });
+  bootKey.addEventListener('contextmenu', e => e.preventDefault());
+  bootKey.addEventListener('click', e => { if (e.detail === 0) btnBoot(); }); // Enter/spasi saat tombol terfokus
+  // Klik mouse tidak memindahkan fokus, supaya spasi tetap berarti BOOT
+  document.querySelectorAll('button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') btnLeft();
+    else if (e.key === 'ArrowRight') btnRight();
+    else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) bootDown(); }
+  });
+  window.addEventListener('keyup', e => { if (e.key === ' ' && e.target.tagName !== 'BUTTON') bootUp(); });
+
+  State.tx = SAMPLE.trim().split('\n').map(line => {
+    const [, d, hm, rest] = line.trim().match(/^(\d+) (\S+) (.+)$/), [app, merchant, cat, amount] = rest.split('|');
+    return { ts: epoch(+d, hm), app, merchant, cat: CATS.indexOf(cat), amount: +amount };
+  });
+  updateUI();
+  (function loop() { update(); render(); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>

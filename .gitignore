@@ -1,0 +1,31 @@
+# === Artefak kompilasi Arduino ===
+/build/
+
+# === Cadangan lokal, JANGAN di-push ===
+# Berisi dump NVS/firmware (.bin) dan CSV transaksi = DATA KEUANGAN PRIBADI.
+/cadangan/
+
+# === Arsip kode lama ===
+/arsip/
+
+# === Output build APK (hasil android-bridge/build.sh) ===
+# APK biner tidak di-commit; build sendiri, atau lampirkan di GitHub Release.
+/android-bridge/out/
+/android-bridge/*.apk
+/android-bridge/*.apk.idsig
+
+# === Screenshot dengan data pribadi ===
+# Yang dipakai README (assets/ui-preview.png) hanya berisi data contoh
+/pratinjau-ui.png
+/screen.png
+
+# === Jaring pengaman data pribadi ===
+*.bin
+*.csv
+nvs*.bin
+
+# === OS / editor ===
+Thumbs.db
+.DS_Store
+*.swp
+.vscode/
